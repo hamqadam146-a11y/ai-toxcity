@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamqadam Safety – Live Test</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --ink:#1d2333; --muted:#6b7385; --line:#e3e6ef; --ok:#1a7f4b; --bad:#c0392b; --warn:#b26a00; --accent:#4a55d6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:32px auto; padding:0 16px; }
+  h1 { font-size:22px; margin:0 0 4px; } p.sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  label { display:block; font-weight:600; font-size:13px; margin:10px 0 4px; }
+  input, textarea { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  textarea { min-height:80px; resize:vertical; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button.ghost { background:#eef0fb; color:var(--accent); font-weight:500; padding:6px 10px; font-size:13px; }
+  .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-weight:700; font-size:13px; }
+  .allow { background:#e3f5ec; color:var(--ok); } .reject { background:#fbe7e5; color:var(--bad); } .other { background:#fff2dc; color:var(--warn); }
+  pre { background:#0f1320; color:#d7dcf0; padding:12px; border-radius:8px; overflow:auto; font-size:12.5px; }
+  .hist div { border-top:1px solid var(--line); padding:8px 0; display:flex; gap:10px; align-items:baseline; }
+  .hist div:first-child { border-top:0; } .hist span.t { flex:1; } .muted { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hamqadam Safety – live test</h1>
+  <p class="sub">Type a message and see what the moderation model decides. Calls <code>POST /v1/moderation/check</code> on this server.</p>
+
+  <div class="card">
+    <label for="key">API key (X-API-Key) – kept only in this browser tab</label>
+    <input id="key" type="password" autocomplete="off" placeholder="paste your service API key">
+    <label for="sender">Sender ID</label>
+    <input id="sender" value="tester_1">
+    <label for="text">Message</label>
+    <textarea id="text" placeholder="e.g. mera number 03001234567 hai"></textarea>
+    <div class="row">
+      <button id="send">Check message</button>
+      <span class="muted">Try:</span>
+      <button class="ghost" data-t="mera number 03001234567 hai">phone</button>
+      <button class="ghost" data-t="apna whatsapp do">contact ask</button>
+      <button class="ghost" data-t="abe saale dimagh kharab hai tera">abuse</button>
+      <button class="ghost" data-t="my salary is 80k">salary (ok)</button>
+      <button class="ghost" data-t="I love reading and travelling">normal (ok)</button>
+    </div>
+  </div>
+
+  <div class="card" id="out" hidden>
+    <div id="verdict"></div>
+    <pre id="raw"></pre>
+  </div>
+
+  <div class="card"><strong>History</strong><div class="hist" id="hist"><p class="muted">No checks yet.</p></div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$("key").value = sessionStorage.getItem("hq_key") || "";
+document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { $("text").value = b.dataset.t; send(); });
+$("send").onclick = send;
+$("text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+
+async function send() {
+  const key = $("key").value.trim(), text = $("text").value.trim();
+  if (!key || !text) { alertBox("Enter the API key and a message."); return; }
+  sessionStorage.setItem("hq_key", key);
+  const body = { request_id: "web-" + crypto.randomUUID(), sender_id: $("sender").value.trim() || "tester_1",
+                 recipient_id: "tester_target", conversation_id: "web-test", text, content_type: "chat", platform: "web" };
+  $("send").disabled = true;
+  try {
+    const r = await fetch("/v1/moderation/check", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": key }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    show(r.status, j, text);
+  } catch (e) { alertBox("Network error: " + e.message); }
+  finally { $("send").disabled = false; }
+}
+function show(status, j, text) {
+  const d = j.decision || (status === 401 ? "INVALID API KEY" : "HTTP " + status);
+  const cls = d === "ALLOW" ? "allow" : /REJECT|RESTRICT/.test(d) ? "reject" : "other";
+  $("out").hidden = false;
+  $("verdict").innerHTML = `<span class="badge ${cls}"></span> <span class="muted"></span><p></p>`;
+  $("verdict").querySelector(".badge").textContent = d;
+  $("verdict").querySelector(".muted").textContent = [j.error_code, j.violation_type, j.severity].filter(Boolean).join(" · ");
+  $("verdict").querySelector("p").textContent = j.user_message || (d === "ALLOW" ? "Message would be delivered." : "");
+  $("raw").textContent = JSON.stringify(j, null, 2);
+  const h = $("hist"); if (h.querySelector("p")) h.innerHTML = "";
+  const row = document.createElement("div");
+  row.innerHTML = `<span class="badge ${cls}"></span><span class="t"></span>`;
+  row.querySelector(".badge").textContent = d; row.querySelector(".t").textContent = text;
+  h.prepend(row);
+}
+function alertBox(m) { $("out").hidden = false; $("verdict").textContent = m; $("raw").textContent = ""; }
+</script>
+</body>
+</html>

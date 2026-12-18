@@ -113,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["Cache-Control"] = "no-store"
-        if request.url.path in ("/admin", "/demo"):
+        if request.url.path in ("/admin", "/demo", "/test"):
             resp.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
                                                        "style-src 'self' 'unsafe-inline'; img-src 'self' data:")
         return resp
@@ -604,6 +604,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def admin_page():
         return FileResponse(STATIC / "admin.html")
 
+    @app.get("/test", include_in_schema=False)
+    def test_page():
+        # Static page only: every check still needs a valid X-API-Key on /v1/moderation/check.
+        return FileResponse(STATIC / "test.html")
+
     if settings.enable_demo:
         @app.get("/demo", include_in_schema=False)
         def demo_page():
@@ -619,7 +624,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.api_mode != "full":
         # Core mode: expose only the moderation gate the chat backend needs (plus /health for the load balancer).
         # Escalation, restrictions, idempotency and fail-closed behaviour all still run inside this one API.
-        keep = {"/v1/moderation/check", "/health", "/openapi.json", "/docs", "/docs/oauth2-redirect"}
+        keep = {"/v1/moderation/check", "/health", "/test", "/openapi.json", "/docs", "/docs/oauth2-redirect"}
         app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) in keep]
         app.openapi_schema = None
 

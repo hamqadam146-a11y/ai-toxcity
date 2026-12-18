@@ -1,0 +1,10 @@
+# runtime (Python 3.10+). scikit-learn must stay at the version the model was trained with.
+fastapi==0.122.0
+uvicorn[standard]==0.38.0
+pydantic==2.12.4
+scikit-learn==1.7.2
+numpy>=2.0,<2.4
+scipy>=1.13
+joblib==1.5.2
+cryptography==45.0.7
+prometheus_client==0.23.1

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamqadam Moderation Console</title>
+<style>
+  :root { --bg:#f5f7fa; --card:#fff; --ink:#1c2230; --muted:#687287; --line:#e2e6ee; --brand:#0f766e; --danger:#b42318; --warn:#b54708; --ok:#067647; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e1318; --card:#161e27; --ink:#e5e9f0; --muted:#93a0b5; --line:#25303c; --brand:#2dd4bf; --danger:#f97066; --warn:#fdb022; --ok:#47cd89; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:12px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+  header b { color:var(--brand); }
+  nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 16px; }
+  nav button { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  nav button.on { background:var(--brand); color:#fff; border-color:var(--brand); }
+  main { padding:8px 16px 40px; max-width:1200px; margin:0 auto; }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin:10px 0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+  .kpi b { display:block; font-size:24px; } .kpi span { color:var(--muted); font-size:12px; }
+  button { padding:7px 12px; border-radius:8px; border:0; background:var(--brand); color:#fff; cursor:pointer; font-weight:600; font-size:13px; }
+  button.ghost { background:transparent; color:var(--brand); border:1px solid var(--brand); }
+  button.danger { background:var(--danger); }
+  input, select, textarea { padding:7px 9px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; }
+  textarea { width:100%; font-family:ui-monospace, Consolas, monospace; font-size:12px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .table { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; font-size:13px; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; border:1px solid var(--line); }
+  .critical, .high { color:var(--danger); border-color:var(--danger); } .medium { color:var(--warn); border-color:var(--warn); } .low { color:var(--muted); }
+  .muted { color:var(--muted); } pre { white-space:pre-wrap; word-break:break-word; font-size:12px; margin:0; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; display:none; max-width:90vw; }
+</style>
+</head>
+<body>
+<header>
+  <div><b>Hamqadam</b> Moderation Console <span class="muted" id="ver"></span></div>
+  <div class="row"><input id="key" type="password" placeholder="API key (moderator / admin)" aria-label="API key"><button id="login">Connect</button></div>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="overview"><div class="grid" id="kpis"></div><div class="card table"><b>Events by category (7 days)</b><table id="bycat"></table></div></section>
+
+  <section id="queue"><div class="card"><b>Review queue</b> <span class="muted">threats and fraud first</span></div><div class="card table"><table id="qtable"></table></div></section>
+
+  <section id="events">
+    <div class="card filters">
+      <select id="f_cat"><option value="">all categories</option><option>personal_information</option><option>financial</option><option>external_links</option><option>toxicity</option><option>inappropriate_content</option><option>spam</option></select>
+      <select id="f_dec"><option value="">all decisions</option><option>REJECT_MESSAGE</option><option>RESTRICT_CHAT</option><option>FLAG_FOR_REVIEW</option></select>
+      <select id="f_sev"><option value="">all severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select>
+      <input id="f_user" placeholder="sender id"><input id="f_hours" type="number" min="1" placeholder="last N hours" style="width:120px">
+      <button id="f_go">Search</button>
+    </div>
+    <div class="card table"><table id="etable"></table></div>
+  </section>
+
+  <section id="restrictions">
+    <div class="card filters">
+      <select id="r_status"><option value="active">active</option><option value="expired">expired</option><option value="lifted">lifted</option><option value="">all</option></select>
+      <button id="r_go">Load</button>
+    </div>
+    <div class="card filters"><b>New restriction</b>
+      <input id="nr_user" placeholder="user id"><select id="nr_kind"><option>temporary</option><option>suspension</option><option>ban</option></select>
+      <input id="nr_min" type="number" min="1" placeholder="minutes" style="width:110px"><input id="nr_reason" placeholder="reason">
+      <button id="nr_go" class="danger">Apply</button>
+    </div>
+    <div class="card table"><table id="rtable"></table></div>
+  </section>
+
+  <section id="user"><div class="card filters"><input id="u_id" placeholder="user id"><button id="u_go">Load history</button></div><div id="u_out"></div></section>
+
+  <section id="rules">
+    <div class="card"><b>Versions</b><div class="table"><table id="vtable"></table></div></div>
+    <div class="card filters"><b>Add / remove keywords</b> (creates a draft from the active rules)
+      <input id="k_ver" placeholder="new version e.g. 1.0.1" style="width:160px">
+      <select id="k_label"><option>toxicity</option><option>threat</option><option>sexual</option><option>money_request</option><option>fraud</option><option>contact_request</option><option>spam_promo</option></select>
+      <select id="k_lang"><option value="en">English</option><option value="roman_ur">Roman Urdu</option><option value="ur">Urdu</option></select>
+      <select id="k_mode"><option>signal</option><option>block</option></select>
+      <input id="k_add" placeholder="add (comma separated)"><input id="k_rm" placeholder="remove (comma separated)">
+      <button id="k_go">Create draft</button>
+    </div>
+    <div class="card"><b>Full rule-set editor</b> <span class="muted">load active JSON, edit, set a new "version", save as draft</span>
+      <div class="row" style="margin:8px 0"><button class="ghost" id="j_load">Load active</button><button id="j_save">Save as draft</button></div>
+      <textarea id="j_text" rows="16" spellcheck="false"></textarea>
+    </div>
+    <div class="card"><b>Validation report</b><pre id="valrep" class="muted">—</pre></div>
+  </section>
+
+  <section id="test">
+    <div class="card"><b>Dry-run a message</b> <span class="muted">no event is recorded</span>
+      <textarea id="a_text" rows="3" style="margin:8px 0"></textarea><div class="row"><input id="a_ver" placeholder="rules version (optional)"><button id="a_go">Analyze</button></div>
+      <pre id="a_out" style="margin-top:10px"></pre></div>
+  </section>
+
+  <section id="audit"><div class="card table"><table id="atable"></table></div></section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const TABS = [["overview","Overview"],["queue","Review queue"],["events","Events"],["restrictions","Restrictions"],["user","User history"],["rules","Rules"],["test","Test message"],["audit","Audit log"]];
+const $ = id => document.getElementById(id);
+let KEY = ""; try { KEY = sessionStorage.getItem("hq_key") || ""; } catch (e) {}
+$("key").value = KEY;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3500); }
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "X-API-Key": KEY, "Content-Type": "application/json", ...(opts.headers || {}) } });
+  const ct = res.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await res.json() : await res.text();
+  if (!res.ok) { toast((body && (body.message || body.error_code)) || ("HTTP " + res.status)); throw body; }
+  return body;
+}
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else e.setAttribute(k, v); }
+  for (const k of kids) e.append(k instanceof Node ? k : document.createTextNode(k == null ? "" : String(k)));   // textContent only: no HTML injection
+  return e;
+}
+function table(id, headers, rows) {
+  const t = $(id); t.replaceChildren(el("tr", {}, ...headers.map(h => el("th", {}, h))));
+  if (!rows.length) t.append(el("tr", {}, el("td", { colspan: headers.length, class: "muted" }, "Nothing here")));
+  rows.forEach(r => t.append(el("tr", {}, ...r.map(c => el("td", {}, c)))));
+}
+const pill = (txt, cls) => el("span", { class: "pill " + (cls || txt || "") }, txt || "—");
+const when = iso => iso ? new Date(iso).toLocaleString() : "—";
+
+function nav() {
+  $("nav").replaceChildren(...TABS.map(([id, name]) => el("button", { onclick: () => show(id), id: "t_" + id }, name)));
+}
+function show(id) {
+  TABS.forEach(([t]) => { $(t).classList.toggle("on", t === id); $("t_" + t).classList.toggle("on", t === id); });
+  ({ overview: loadOverview, queue: loadQueue, events: loadEvents, restrictions: loadRestrictions, rules: loadVersions, audit: loadAudit }[id] || (() => {}))();
+}
+
+async function loadOverview() {
+  const s = await api("/v1/admin/stats?days=7");
+  $("ver").textContent = "· model " + s.model_version + " · rules " + s.rules_version;
+  const tot = d => s.by_category.filter(x => x.decision === d).reduce((a, b) => a + b.n, 0);
+  const k = [["Rejected (7d)", tot("REJECT_MESSAGE")], ["Restrictions triggered", tot("RESTRICT_CHAT")], ["Flagged", tot("FLAG_FOR_REVIEW")],
+             ["Pending reviews", s.pending_reviews], ["Active restrictions", s.active_restrictions],
+             ["Reviewed false-positive rate", s.reviewed_false_positive_rate == null ? "—" : (s.reviewed_false_positive_rate * 100).toFixed(1) + "%"]];
+  $("kpis").replaceChildren(...k.map(([l, v]) => el("div", { class: "card kpi" }, el("b", {}, v), el("span", {}, l))));
+  table("bycat", ["Category", "Decision", "Count"], s.by_category.map(r => [r.category || "—", r.decision, r.n]));
+}
+
+function eventRow(e, withReview) {
+  const actions = el("div", { class: "row" },
+    el("button", { class: "ghost", onclick: async () => { const r = await api(`/v1/admin/events/${e.event_id}/content`, { method: "POST" }); alert(r.content); } }, "View content"));
+  if (withReview || e.review_status === "pending" || e.review_status === "none") {
+    actions.append(el("button", { onclick: () => review(e.event_id, "confirmed") }, "Confirm"),
+                   el("button", { class: "danger", onclick: () => review(e.event_id, "false_positive") }, "False positive"));
+  }
+  return [when(e.created_at), e.sender_id, pill(e.severity), e.error_code || e.decision, e.content_masked || "",
+          (e.confidence ?? "—") + "", el("div", {}, pill(e.review_status, "low")), actions];
+}
+async function review(id, outcome) {
+  const note = prompt("Note (optional)") || "";
+  const r = await api(`/v1/admin/events/${id}/review`, { method: "POST", body: JSON.stringify({ outcome, note }) });
+  toast("Saved" + (r.restriction_lifted ? " - restriction lifted" : "")); loadQueue(); loadEvents();
+}
+const EH = ["Time", "Sender", "Severity", "Code", "Message (masked)", "Confidence", "Review", "Actions"];
+async function loadQueue() { const r = await api("/v1/admin/events?pending_review=true&limit=100"); table("qtable", EH, r.items.map(e => eventRow(e, true))); }
+async function loadEvents() {
+  const q = new URLSearchParams({ limit: 200 });
+  [["category", "f_cat"], ["decision", "f_dec"], ["severity", "f_sev"], ["sender_id", "f_user"], ["since_hours", "f_hours"]].forEach(([k, id]) => { if ($(id).value) q.set(k, $(id).value); });
+  const r = await api("/v1/admin/events?" + q); table("etable", EH, r.items.map(e => eventRow(e)));
+}
+$("f_go").onclick = loadEvents;
+
+async function loadRestrictions() {
+  const r = await api("/v1/admin/restrictions?status=" + encodeURIComponent($("r_status").value));
+  table("rtable", ["User", "Kind", "Scope", "Status", "Reason", "Started", "Expires", "Actions"], r.items.map(x => [
+    x.user_id, pill(x.kind, "low"), x.scope, x.status, x.reason || "", when(x.starts_at), x.expires_at ? when(x.expires_at) : "until lifted",
+    x.status === "active" ? el("div", { class: "row" },
+      el("button", { onclick: async () => { const reason = prompt("Reason for lifting"); if (!reason) return; await api(`/v1/admin/restrictions/${x.restriction_id}/lift`, { method: "POST", body: JSON.stringify({ reason }) }); toast("Lifted"); loadRestrictions(); } }, "Lift"),
+      el("button", { class: "ghost", onclick: async () => { const m = prompt("New duration in minutes from now (empty = until lifted)"); if (m === null) return; const reason = prompt("Reason") || "changed by moderator"; await api(`/v1/admin/restrictions/${x.restriction_id}/change`, { method: "POST", body: JSON.stringify({ minutes: m ? Number(m) : null, reason }) }); toast("Updated"); loadRestrictions(); } }, "Extend / change")) : ""]));
+}
+$("r_go").onclick = loadRestrictions;
+$("nr_go").onclick = async () => {
+  await api("/v1/admin/restrictions", { method: "POST", body: JSON.stringify({ user_id: $("nr_user").value, kind: $("nr_kind").value,
+    minutes: $("nr_min").value ? Number($("nr_min").value) : null, reason: $("nr_reason").value }) });
+  toast("Restriction applied"); loadRestrictions();
+};
+
+$("u_go").onclick = async () => {
+  const r = await api(`/v1/admin/users/${encodeURIComponent($("u_id").value)}/history`);
+  const out = $("u_out"); out.replaceChildren();
+  out.append(el("div", { class: "card" }, el("b", {}, "Violations: "), JSON.stringify(r.violation_counts), el("br"),
+    el("b", {}, "Active restriction: "), r.active_restriction ? `${r.active_restriction.kind} until ${when(r.active_restriction.expires_at)}` : "none"));
+  const t1 = el("table", { id: "uh_r" }), t2 = el("table", { id: "uh_e" });
+  out.append(el("div", { class: "card table" }, el("b", {}, "Restrictions"), t1), el("div", { class: "card table" }, el("b", {}, "Events"), t2));
+  table("uh_r", ["Kind", "Status", "Reason", "Start", "End"], r.restrictions.map(x => [x.kind, x.status, x.reason, when(x.starts_at), when(x.expires_at)]));
+  table("uh_e", EH, r.events.map(e => eventRow(e)));
+};
+
+async function loadVersions() {
+  const r = await api("/v1/admin/rules/versions");
+  table("vtable", ["Version", "Status", "Created by", "Created", "Published", "Validation", "Notes", "Actions"], r.items.map(v => [
+    v.version, pill(v.status, v.status === "published" ? "low" : "medium"), v.created_by, when(v.created_at), when(v.published_at),
+    v.validation_passed == null ? "not run" : (v.validation_passed ? "passed" : "FAILED"), v.notes || "",
+    el("div", { class: "row" },
+      el("button", { class: "ghost", onclick: () => validate(v.version) }, "Validate"),
+      v.status === "draft" ? el("button", { onclick: () => publish(v.version) }, "Publish") : "",
+      v.status === "archived" ? el("button", { class: "danger", onclick: () => rollback(v.version) }, "Roll back") : "")]));
+}
+async function validate(v) { $("valrep").textContent = "running…"; const r = await api(`/v1/admin/rules/versions/${v}/validate`, { method: "POST" }); $("valrep").textContent = JSON.stringify(r, null, 2); loadVersions(); }
+async function publish(v) { if (!confirm("Publish " + v + " to production?")) return; await api(`/v1/admin/rules/versions/${v}/publish`, { method: "POST", body: "{}" }); toast("Published " + v); loadVersions(); }
+async function rollback(v) { if (!confirm("Roll back to " + v + "?")) return; await api(`/v1/admin/rules/versions/${v}/rollback`, { method: "POST" }); toast("Rolled back to " + v); loadVersions(); }
+$("k_go").onclick = async () => {
+  const split = s => s.split(",").map(x => x.trim()).filter(Boolean);
+  await api("/v1/admin/rules/drafts/keywords", { method: "POST", body: JSON.stringify({ new_version: $("k_ver").value, label: $("k_label").value,
+    lang: $("k_lang").value, mode: $("k_mode").value, add: split($("k_add").value), remove: split($("k_rm").value) }) });
+  toast("Draft created - validate then publish"); loadVersions();
+};
+$("j_load").onclick = async () => { const r = await api("/v1/admin/rules/active"); $("j_text").value = JSON.stringify(r.rules, null, 2); };
+$("j_save").onclick = async () => {
+  let rules; try { rules = JSON.parse($("j_text").value); } catch (e) { toast("Invalid JSON"); return; }
+  await api("/v1/admin/rules/drafts", { method: "POST", body: JSON.stringify({ rules, notes: prompt("Change notes") || "" }) });
+  toast("Draft saved"); loadVersions();
+};
+
+$("a_go").onclick = async () => {
+  const r = await api("/v1/moderation/analyze", { method: "POST", body: JSON.stringify({ text: $("a_text").value, rules_version: $("a_ver").value || null }) });
+  $("a_out").textContent = JSON.stringify(r, null, 2);
+};
+
+async function loadAudit() {
+  const r = await api("/v1/admin/audit?limit=200");
+  table("atable", ["Time", "Actor", "Role", "Action", "Target", "Details"], r.items.map(a => [when(a.created_at), a.actor, a.role, a.action, (a.target_type || "") + " " + (a.target_id || ""), JSON.stringify(a.details)]));
+}
+
+$("login").onclick = () => { KEY = $("key").value.trim(); try { sessionStorage.setItem("hq_key", KEY); } catch (e) {} show("overview"); };
+nav(); if (KEY) show("overview"); else { TABS.forEach(([t]) => $(t).classList.remove("on")); toast("Enter an API key to connect"); }
+</script>
+</body>
+</html>

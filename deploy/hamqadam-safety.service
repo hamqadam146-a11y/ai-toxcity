@@ -1,0 +1,23 @@
+# systemd service for running the moderation API without Docker.
+# 1. Replace /home/APP_DIR below with the real folder (the one that contains hamqadam_safety/ and .env).
+# 2. cp deploy/hamqadam-safety.service /etc/systemd/system/ && systemctl daemon-reload
+# 3. systemctl enable --now hamqadam-safety
+[Unit]
+Description=Hamqadam AI Safety moderation API
+After=network.target
+
+[Service]
+Type=simple
+User=hqsafety
+Group=hqsafety
+WorkingDirectory=/home/APP_DIR
+ExecStart=/home/APP_DIR/.venv/bin/python -m hamqadam_safety.serve --env-file /home/APP_DIR/.env
+Restart=always
+RestartSec=3
+# hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

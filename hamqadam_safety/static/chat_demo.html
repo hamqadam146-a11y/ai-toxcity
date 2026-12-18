@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hamqadam Chat Demo</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --ink:#1d2433; --muted:#6b7385; --brand:#0f766e; --mine:#d9f2ef; --line:#e3e7ee; --danger:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1419; --card:#182029; --ink:#e6eaf0; --muted:#94a0b4; --brand:#2dd4bf; --mine:#123c39; --line:#26313d; --danger:#f97066; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:560px; margin:0 auto; padding:16px; height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  header b { color:var(--brand); font-size:18px; }
+  header small { color:var(--muted); }
+  #log { flex:1; overflow-y:auto; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .msg { max-width:80%; margin:6px 0 6px auto; padding:8px 12px; border-radius:12px 12px 2px 12px; background:var(--mine); white-space:pre-wrap; word-wrap:break-word; }
+  .msg small { display:block; color:var(--muted); font-size:11px; margin-top:2px; }
+  .sys { text-align:center; color:var(--muted); font-size:12px; margin:8px 0; }
+  .sys button { font-size:12px; }
+  form { display:flex; gap:8px; margin-top:12px; }
+  input { flex:1; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:15px; }
+  button { padding:10px 16px; border-radius:10px; border:0; background:var(--brand); color:#fff; font-weight:600; cursor:pointer; }
+  button:disabled, input:disabled { opacity:.5; cursor:not-allowed; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:16px; }
+  .modal.open { display:flex; }
+  .box { background:var(--card); border-radius:14px; max-width:380px; width:100%; padding:20px; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  .box .brand { color:var(--brand); font-weight:700; font-size:13px; letter-spacing:.04em; }
+  .box h3 { margin:6px 0 8px; }
+  .box p { margin:0 0 10px; color:var(--muted); }
+  .box .row { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+  .hint { color:var(--muted); font-size:12px; margin-top:8px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chips span { font-size:12px; border:1px solid var(--line); border-radius:999px; padding:3px 9px; cursor:pointer; background:var(--card); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div><b>Hamqadam</b> <small>chat moderation demo</small></div><small id="who">user A → user B</small></header>
+  <div id="log" aria-live="polite"><div class="sys">Messages are checked by the backend before delivery. Allowed messages never show a popup.</div></div>
+  <form id="f" autocomplete="off">
+    <input id="t" maxlength="5000" placeholder="Type a message…" aria-label="Message">
+    <button id="s" type="submit">Send</button>
+  </form>
+  <div class="chips" id="chips"></div>
+  <div class="hint">Demo only (disabled in production). Try normal messages, then a phone number, an email, a money request…</div>
+</div>
+
+<div class="modal" id="m" role="dialog" aria-modal="true" aria-labelledby="mt">
+  <div class="box">
+    <div class="brand">HAMQADAM</div>
+    <h3 id="mt"></h3>
+    <p id="mb"></p>
+    <p id="mx" style="font-size:13px"></p>
+    <div class="row"><button type="button" id="ok">OK</button></div>
+  </div>
+</div>
+
+<script>
+// Frontend contract (spec 6): popups ONLY for REJECT_MESSAGE / RESTRICT_CHAT, once per rejected send attempt,
+// texts keyed by backend user_message_key, chat state driven by backend response.
+const COPY = {
+  "moderation.email_not_allowed": "Sending email addresses is not allowed on Hamqadam.",
+  "moderation.phone_not_allowed": "Sending contact numbers is not allowed on Hamqadam.",
+  "moderation.contact_request": "Requesting personal contact information is not allowed on Hamqadam.",
+  "moderation.link_not_allowed": "Sharing external links is not allowed on Hamqadam.",
+  "moderation.social_not_allowed": "Sharing external links is not allowed on Hamqadam.",
+  "moderation.money_request": "Requesting money or financial assistance from other users is not allowed on Hamqadam.",
+  "moderation.fraud": "Requesting money or financial assistance from other users is not allowed on Hamqadam.",
+  "moderation.toxicity": "Please use respectful language. Abusive or offensive messages are not allowed on Hamqadam.",
+  "moderation.threat": "Please use respectful language. Abusive or offensive messages are not allowed on Hamqadam.",
+  "moderation.inappropriate": "Please use respectful language. Abusive or offensive messages are not allowed on Hamqadam.",
+  "moderation.spam": "Your message was not sent because it contains repetitive or suspicious content.",
+  "moderation.chat_restricted": "Your ability to send messages has been temporarily restricted due to repeated violations of Hamqadam's communication rules. Please review our guidelines or contact support if you believe this is a mistake.",
+  "moderation.rate_limited": "You are sending messages too quickly. Please wait a moment and try again."
+};
+const $ = id => document.getElementById(id);
+const log = $("log"), input = $("t"), sendBtn = $("s"), modal = $("m");
+const shownEvents = new Set();      // de-duplicate popups (retries, double callbacks, multiple listeners)
+let inFlight = false, restrictedUntil = null, restrictTimer = null;
+
+function uuid() { return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); }
+
+function addBubble(text) {
+  const d = document.createElement("div"); d.className = "msg"; d.textContent = text;
+  const s = document.createElement("small"); s.textContent = "delivered · " + new Date().toLocaleTimeString(); d.appendChild(s);
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function addSys(text, retry) {
+  const d = document.createElement("div"); d.className = "sys"; d.textContent = text + " ";
+  if (retry) { const b = document.createElement("button"); b.textContent = "Retry"; b.onclick = () => { d.remove(); retry(); }; d.appendChild(b); }
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function popup(eventId, title, body, extra) {
+  if (eventId) { if (shownEvents.has(eventId)) return; shownEvents.add(eventId); }
+  if (modal.classList.contains("open")) return;
+  $("mt").textContent = title; $("mb").textContent = body; $("mx").textContent = extra || "";
+  modal.classList.add("open"); $("ok").focus();
+}
+$("ok").onclick = () => { modal.classList.remove("open"); input.focus(); };
+
+function setRestricted(expiresIso) {
+  restrictedUntil = expiresIso ? new Date(expiresIso) : null;
+  input.disabled = sendBtn.disabled = true;
+  input.placeholder = restrictedUntil ? "Sending restricted until " + restrictedUntil.toLocaleString() : "Sending restricted";
+  clearTimeout(restrictTimer);
+  if (restrictedUntil) restrictTimer = setTimeout(() => { input.disabled = sendBtn.disabled = false; input.placeholder = "Type a message…"; }, Math.max(0, restrictedUntil - Date.now()));
+}
+
+async function send(text, requestId) {
+  inFlight = true; sendBtn.disabled = true;
+  let res, body;
+  try {
+    res = await fetch("/demo/send", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request_id: requestId, text, sender_id: "demo_user_a", recipient_id: "demo_user_b" }) });
+    body = await res.json();
+  } catch (e) {
+    addSys("Network error - message not sent.", () => send(text, requestId));  // same request_id on retry
+    inFlight = false; sendBtn.disabled = false; return;
+  }
+  inFlight = false; sendBtn.disabled = false;
+  const decision = body.decision;
+  if ((decision === "ALLOW" || decision === "FLAG_FOR_REVIEW") && body.message_delivered) {
+    addBubble(text); input.value = "";                                  // no popup for allowed messages
+  } else if (decision === "RESTRICT_CHAT") {
+    const exp = body.restriction && body.restriction.expires_at;
+    popup(body.event_id, "Chat Temporarily Restricted", COPY[body.user_message_key] || body.user_message,
+          exp ? "Restriction ends: " + new Date(exp).toLocaleString() : "");
+    setRestricted(exp);
+  } else if (body.error_code === "MODERATION_UNAVAILABLE" || body.retryable) {
+    addSys("Message not sent. Please try again.", () => send(text, requestId));
+  } else if (decision === "REJECT_MESSAGE") {
+    popup(body.event_id, "Message Not Allowed", COPY[body.user_message_key] || body.user_message);  // text kept for editing
+  } else {
+    addSys("Message not sent (" + (body.error_code || res.status) + ").");
+  }
+}
+
+$("f").addEventListener("submit", e => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || inFlight || input.disabled) return;
+  send(text, uuid());
+});
+
+["Assalam o alaikum, how are you?", "My salary is 80k and rent is 25,000", "I like music, Atif Aslam is my favourite",
+ "apna whatsapp number do", "my email is test.user@gmail.com", "0300 1234567", "please send 5000 on easypaisa",
+ "check www.example.com", "tu kutta hai harami", "what is your job?"].forEach(t => {
+  const c = document.createElement("span"); c.textContent = t; c.onclick = () => { input.value = t; input.focus(); }; $("chips").appendChild(c);
+});
+</script>
+</body>
+</html>

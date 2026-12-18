@@ -53,6 +53,6 @@ jobs:
             .venv/bin/pip install -q -r requirements.txt
             chown -R hqsafety:hqsafety .
             systemctl restart hamqadam-safety
-            for i in \$(seq 1 30); do curl -sf http://127.0.0.1:\${HQ_HOST_PORT:-8080}/health && exit 0; sleep 2; done
+            for i in \$(seq 1 30); do curl -sf http://127.0.0.1:\$(sed -n 's/^HQ_HOST_PORT=//p' .env | head -1)/health && exit 0; sleep 2; done
             journalctl -u hamqadam-safety -n 50 --no-pager; exit 1
           "
